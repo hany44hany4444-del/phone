@@ -90,6 +90,39 @@
   .dot.bad { background: var(--bad); }
   #state { flex: 1 1 160px; font-size: 15px; }
   .bar button { padding: 10px 14px; min-height: 42px; font-size: 15px; }
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .controls button {
+    min-height: 50px;
+    padding: 8px 6px;
+    font-size: 15px;
+    font-weight: 600;
+    background: #1f2634;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color: var(--text);
+  }
+  .controls button:active { background: #2c3648; }
+  .controls button.wake { color: var(--ok); border-color: #24503a; }
+  .controls button.sleep { color: var(--warn); border-color: #4d3d20; }
+  .typeRow { display: flex; gap: 8px; margin-top: 10px; }
+  .typeRow input { flex: 1 1 auto; min-width: 0; direction: rtl; text-align: right; font-family: inherit; }
+  .typeRow button { flex: 0 0 auto; min-width: 92px; }
+  .gestureHint { color: var(--dim); font-size: 13px; margin: 10px 0 0; }
+  #trace {
+    position: absolute;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 8px rgba(59, 130, 246, .9);
+    transform-origin: 0 50%;
+    pointer-events: none;
+    display: none;
+  }
   #stage {
     direction: ltr;
     position: relative;
@@ -109,7 +142,10 @@
     max-height: 70vh;
     object-fit: contain;
     cursor: crosshair;
-    touch-action: manipulation;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   #stage.stale #shot { opacity: .35; filter: grayscale(.6); cursor: default; }
   #overlay {
@@ -126,6 +162,7 @@
     background: rgba(8, 10, 14, .55);
   }
   #overlay.hidden { display: none; }
+  .controls button:disabled { opacity: .4; }
   .stamp { color: var(--dim); font-size: 13px; margin: 10px 0 0; }
   footer { color: #5d6674; font-size: 12px; margin-top: 18px; text-align: center; }
 </style>
@@ -151,8 +188,26 @@
     </div>
     <div id="stage">
       <img id="shot" alt="شاشة التليفون" hidden>
+      <div id="trace"></div>
       <div id="overlay" dir="rtl">مفيش صورة لسه — دوس «صورة جديدة».</div>
     </div>
+
+    <div class="controls" id="controls">
+      <button data-cmd="ui.back">رجوع</button>
+      <button data-cmd="ui.home">هوم</button>
+      <button data-cmd="system.global" data-args='{"action":"recents"}'>التطبيقات</button>
+      <button data-cmd="volume.adjust" data-args='{"direction":"up"}'>صوت أعلى</button>
+      <button data-cmd="volume.adjust" data-args='{"direction":"down"}'>صوت أوطى</button>
+      <button data-cmd="screen.wake" class="wake">تصحية</button>
+      <button data-cmd="screen.sleep" class="sleep">نوم</button>
+    </div>
+
+    <div class="typeRow">
+      <input id="typeText" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="اكتب كلام وبعدين دوس «كتابة»">
+      <button id="typeBtn">كتابة</button>
+    </div>
+
+    <p class="gestureHint">دوسة على الصورة = دوسة على التليفون، واسحب بإصبعك على الصورة = سحب (swipe) من نقطة لنقطة.</p>
     <p id="line" class="msg" role="status" aria-live="polite"></p>
     <p id="stamp" class="stamp"></p>
   </section>
@@ -173,6 +228,9 @@ var PBKDF2_ITERATIONS = 100000;
 var HELLO_TIMEOUT_MS = 8000;
 var COMMAND_TIMEOUT_MS = 20000;
 var SHOT_TIMEOUT_MS = 30000;
+var SHOT_MAX_WIDTH = 720;   // small enough to arrive in one piece, big enough to aim
+var SHOT_QUALITY = 60;
+var REFRESH_DELAY_MS = 300; // one fresh image after a burst of presses, not one per press
 
 /* --------------------------------------------------------------- base64url */
 
@@ -282,6 +340,10 @@ var shotAt = 0;          // when the image on screen was taken
 var shotUrl = null;      // object URL of the image on screen
 var manualClose = false; // we closed the socket on purpose
 var reconnectTimer = null;
+var shotting = false;    // a shot is being fetched
+var wantShot = false;    // another shot was asked for while that one ran
+var refreshTimer = null; // pending delayed refresh
+var gesture = null;      // finger drag in progress
 
 function el(id) { return document.getElementById(id); }
 
@@ -512,20 +574,21 @@ async function onHandshakeFailed() {
 /* ----------------------------------------------------------------- commands */
 
 async function takeShot() {
-  if (busy) return;
   if (!socket || socket.readyState !== 1) { setLine("مفيش اتصال — دوس «صورة جديدة».", "bad"); return; }
-  busy = true;
+  if (shotting) { wantShot = true; return; }
+  shotting = true;
   el("refresh").disabled = true;
   setLine("باخد صورة…");
 
   try {
-    // Ask every time: a rotation changes the mapping, and a wrong tap is worse
-    // than one extra round trip.
-    var current = await request("screen.current", {}, COMMAND_TIMEOUT_MS);
+    // Both go out together: the size is only used for mapping, and waiting for it
+    // first would add a whole round trip to every image.
+    var sizeP = request("screen.current", {}, COMMAND_TIMEOUT_MS).catch(function () { return null; });
+    var head = await request("screen.shot", { maxWidth: SHOT_MAX_WIDTH, quality: SHOT_QUALITY }, SHOT_TIMEOUT_MS);
+    var current = await sizeP;
     if (current && current.width && current.height) {
       screenSize = { width: current.width, height: current.height };
     }
-    var head = await request("screen.shot", { maxWidth: 1080, quality: 70 }, SHOT_TIMEOUT_MS);
     phoneReady = true;
     var pieces = [bytesFromBase64(head.data || "")];
     var total = head.total || 1;
@@ -555,8 +618,9 @@ async function takeShot() {
       setLine("حصلت مشكلة وأنا باخد الصورة.", "bad");
     }
   } finally {
-    busy = false;
+    shotting = false;
     el("refresh").disabled = false;
+    if (wantShot) { wantShot = false; takeShot(); }
   }
 }
 
@@ -580,39 +644,144 @@ function showShot(pieces) {
   img.src = url;
 }
 
-async function sendTap(event) {
-  if (busy || !shotAt || el("stage").classList.contains("stale")) return;
+/* --------------------------------------------------------------- controls */
+
+function scheduleRefresh() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(function () {
+    refreshTimer = null;
+    takeShot();
+  }, REFRESH_DELAY_MS);
+}
+
+/** The image element can be letterboxed by object-fit; map against the drawn area. */
+function imageRect() {
+  var img = el("shot");
+  var r = img.getBoundingClientRect();
+  if (!screenSize || !screenSize.width || !screenSize.height) return r;
+  var scale = Math.min(r.width / screenSize.width, r.height / screenSize.height);
+  var w = screenSize.width * scale;
+  var h = screenSize.height * scale;
+  return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h };
+}
+
+function pointOnScreen(clientX, clientY) {
+  var rect = imageRect();
+  if (!rect.width || !rect.height || !screenSize) return null;
+  var x = Math.round(((clientX - rect.left) / rect.width) * screenSize.width);
+  var y = Math.round(((clientY - rect.top) / rect.height) * screenSize.height);
+  if (x < 0 || y < 0 || x > screenSize.width || y > screenSize.height) return null;
+  return { x: x, y: y };
+}
+
+function extraText(cmd, result) {
+  if (!result) return "";
+  if (cmd === "volume.adjust" || cmd === "volume.set") {
+    return typeof result.percent === "number" ? " — الصوت " + result.percent + "%" : "";
+  }
+  if (cmd === "screen.sleep") return result.slept ? " — الشاشة نامت" : (result.reason ? " — " + result.reason : "");
+  if (cmd === "screen.wake") return result.woken ? " — الشاشة صحيت" : (result.note ? " — " + result.note : "");
+  return "";
+}
+
+function showError(err, label) {
+  if (err && err.kind === "timeout") {
+    setLine(label + ": التليفون مش بيرد — مش متأكد إن الأمر وصل.", "warn");
+  } else if (err && err.kind === "offline") {
+    setLine("الاتصال اتقطع قبل ما «" + label + "» تتبعت.", "bad");
+    markStale("الاتصال اتقطع — الصورة دي قديمة.");
+  } else if (err && err.kind === "refused") {
+    setState("متصل — التليفون رفض الأمر", "warn");
+    setLine("التليفون رفض «" + label + "»: " + (err.error || "من غير سبب واضح"), "bad");
+  } else if (err && err.kind === "crypto") {
+    setLine("مشكلة في التشفير — دوس «صورة جديدة» وجرب تاني.", "bad");
+  } else {
+    setLine("حصلت مشكلة وأنا ببعت «" + label + "».", "bad");
+  }
+}
+
+/** Every button sends the real command: {"cmd":...,"args":{...}} with a ts. */
+async function runCommand(cmd, args, label) {
+  if (!socket || socket.readyState !== 1) { setLine("مفيش اتصال — دوس «صورة جديدة».", "bad"); return; }
+  setLine(label + "…");
+  try {
+    var result = await request(cmd, args || {}, COMMAND_TIMEOUT_MS);
+    phoneReady = true;
+    setState("متصل — التليفون جاهز", "ok");
+    setLine(label + " ✓" + extraText(cmd, result), "ok");
+    scheduleRefresh();
+  } catch (err) {
+    showError(err, label);
+  }
+}
+
+/* ------------------------------------------------------- finger on the image */
+
+function traceLine(from, to) {
+  var box = el("stage").getBoundingClientRect();
+  var trace = el("trace");
+  var dx = to.clientX - from.clientX;
+  var dy = to.clientY - from.clientY;
+  var len = Math.sqrt(dx * dx + dy * dy);
+  trace.style.display = "block";
+  trace.style.left = (from.clientX - box.left) + "px";
+  trace.style.top = (from.clientY - box.top - 1.5) + "px";
+  trace.style.width = len + "px";
+  trace.style.transform = "rotate(" + Math.atan2(dy, dx) + "rad)";
+}
+
+function clearTrace() {
+  var trace = el("trace");
+  trace.style.display = "none";
+  trace.style.width = "0px";
+}
+
+function onDown(event) {
+  if (!shotAt || el("stage").classList.contains("stale")) return;
   if (!screenSize) { setLine("مش عارف مقاس الشاشة لسه — دوس «صورة جديدة».", "warn"); return; }
   if (!socket || socket.readyState !== 1) { setLine("مفيش اتصال.", "bad"); return; }
+  gesture = { from: { clientX: event.clientX, clientY: event.clientY }, moved: false };
+  try { el("shot").setPointerCapture(event.pointerId); } catch (e) {}
+  event.preventDefault();
+}
 
-  var img = el("shot");
-  var rect = img.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  var x = Math.round(((event.clientX - rect.left) / rect.width) * screenSize.width);
-  var y = Math.round(((event.clientY - rect.top) / rect.height) * screenSize.height);
-  if (x < 0 || y < 0 || x > screenSize.width || y > screenSize.height) return;
+function onMove(event) {
+  if (!gesture) return;
+  var dx = event.clientX - gesture.from.clientX;
+  var dy = event.clientY - gesture.from.clientY;
+  if (!gesture.moved && Math.sqrt(dx * dx + dy * dy) < 12) return;
+  gesture.moved = true;
+  traceLine(gesture.from, { clientX: event.clientX, clientY: event.clientY });
+  event.preventDefault();
+}
 
-  busy = true;
-  setLine("بدوس على " + x + "، " + y + "…");
-  try {
-    await request("screen.tap", { x: x, y: y, durationMs: 40 }, COMMAND_TIMEOUT_MS);
-    phoneReady = true;
-    setLine("اتداس على " + x + "، " + y + ".", "ok");
-    busy = false;
-    await takeShot();
-  } catch (err) {
-    busy = false;
-    if (err && err.kind === "timeout") {
-      setLine("التليفون مش بيرد — الدوسة مش متأكد إنها وصلت.", "warn");
-    } else if (err && err.kind === "offline") {
-      setLine("الاتصال اتقطع قبل ما الدوسة تتبعت.", "bad");
-      markStale("الاتصال اتقطع — الصورة دي قديمة.");
-    } else if (err && err.kind === "refused") {
-      setLine("التليفون رفض الأمر: " + (err.error || "من غير سبب واضح"), "bad");
-    } else {
-      setLine("حصلت مشكلة وأنا ببعت الدوسة.", "bad");
-    }
+function onUp(event) {
+  if (!gesture) return;
+  var from = gesture.from;
+  var moved = gesture.moved;
+  gesture = null;
+  clearTrace();
+  try { el("shot").releasePointerCapture(event.pointerId); } catch (e) {}
+
+  var start = pointOnScreen(from.clientX, from.clientY);
+  if (!start) { setLine("النقطة دي بره الصورة.", "warn"); return; }
+
+  if (!moved) {
+    runCommand("screen.tap", { x: start.x, y: start.y, durationMs: 40 }, "دوسة على " + start.x + "، " + start.y);
+    return;
   }
+
+  var end = pointOnScreen(event.clientX, event.clientY);
+  if (!end) { setLine("نهاية السحب بره الصورة.", "warn"); return; }
+  var distance = Math.round(Math.sqrt(Math.pow(end.x - start.x, 2) + Math.pow(end.y - start.y, 2)));
+  var duration = Math.max(120, Math.min(900, Math.round(distance * 1.2)));
+  runCommand("screen.swipe", { x1: start.x, y1: start.y, x2: end.x, y2: end.y, durationMs: duration },
+    "سحب من " + start.x + "، " + start.y + " لـ " + end.x + "، " + end.y);
+}
+
+function onCancel() {
+  gesture = null;
+  clearTrace();
 }
 
 /* -------------------------------------------------------------------- teardown */
@@ -627,6 +796,10 @@ function forget() {
   phoneReady = false;
   screenSize = null;
   shotAt = 0;
+  wantShot = false;
+  if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
+  gesture = null;
+  clearTrace();
   if (shotUrl) { URL.revokeObjectURL(shotUrl); shotUrl = null; }
   var img = el("shot");
   img.hidden = true;
@@ -637,6 +810,7 @@ function forget() {
   el("overlay").classList.remove("hidden");
   el("stage").classList.remove("stale");
   el("code").value = "";
+  el("typeText").value = "";
   setGateMsg("");
   setState("مش متصل");
   el("console").classList.add("hidden");
@@ -663,7 +837,30 @@ function boot() {
     takeShot();
   });
   el("forget").addEventListener("click", forget);
-  el("shot").addEventListener("click", sendTap);
+  el("shot").addEventListener("pointerdown", onDown);
+  el("shot").addEventListener("pointermove", onMove);
+  el("shot").addEventListener("pointerup", onUp);
+  el("shot").addEventListener("pointercancel", onCancel);
+  el("shot").addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+  Array.prototype.forEach.call(document.querySelectorAll("#controls button"), function (btn) {
+    btn.addEventListener("click", function () {
+      var args = {};
+      if (btn.dataset.args) {
+        try { args = JSON.parse(btn.dataset.args); } catch (e) { args = {}; }
+      }
+      runCommand(btn.dataset.cmd, args, btn.textContent.trim());
+    });
+  });
+
+  el("typeBtn").addEventListener("click", function () {
+    var text = el("typeText").value;
+    if (!text) { setLine("اكتب حاجة في الخانة الأول.", "warn"); return; }
+    runCommand("ui.type", { text: text }, "كتابة");
+  });
+  el("typeText").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") el("typeBtn").click();
+  });
   window.addEventListener("pagehide", function () {
     session = null;
     if (socket) { try { socket.close(); } catch (e) {} }
