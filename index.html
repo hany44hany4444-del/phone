@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src https://instinct-relay.hany44hany4444.workers.dev wss://instinct-relay.hany44hany4444.workers.dev; base-uri 'none'; form-action 'none'">
+<title>شاشة التليفون</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #171a21;
+    --line: #262b35;
+    --text: #e8ecf3;
+    --dim: #9aa4b2;
+    --ok: #37c07a;
+    --warn: #e0a13a;
+    --bad: #e2564d;
+    --accent: #3b82f6;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Noto Naskh Arabic", "Noto Sans Arabic", Tahoma, Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
+    min-height: 100vh;
+    padding: 16px;
+    padding-bottom: 32px;
+  }
+  main { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px;
+  }
+  .hint { color: var(--dim); font-size: 14px; margin: 0 0 16px; }
+  label { display: block; font-size: 14px; color: var(--dim); margin-bottom: 6px; }
+  input[type="password"], input[type="text"] {
+    width: 100%;
+    padding: 12px;
+    font-size: 16px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    color: var(--text);
+    background: #0d1014;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    direction: ltr;
+    text-align: left;
+  }
+  input[type="password"]:focus, input[type="text"]:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+  .check { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 14px; margin: 10px 0 0; }
+  .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+  button {
+    font: inherit;
+    color: #fff;
+    background: var(--accent);
+    border: 0;
+    border-radius: 10px;
+    padding: 12px 18px;
+    cursor: pointer;
+    min-height: 46px;
+  }
+  button:disabled { opacity: .45; cursor: default; }
+  button.ghost { background: transparent; border: 1px solid var(--line); color: var(--dim); }
+  #connect { width: 100%; margin-top: 14px; font-weight: 600; }
+  .msg { margin: 12px 0 0; font-size: 15px; min-height: 1.6em; color: var(--dim); }
+  .msg.bad { color: var(--bad); }
+  .msg.ok { color: var(--ok); }
+  .msg.warn { color: var(--warn); }
+  .hidden { display: none !important; }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--dim); flex: 0 0 auto;
+  }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.bad { background: var(--bad); }
+  #state { flex: 1 1 160px; font-size: 15px; }
+  .bar button { padding: 10px 14px; min-height: 42px; font-size: 15px; }
+  #stage {
+    direction: ltr;
+    position: relative;
+    background: #000;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 180px;
+  }
+  #shot {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 70vh;
+    object-fit: contain;
+    cursor: crosshair;
+    touch-action: manipulation;
+  }
+  #stage.stale #shot { opacity: .35; filter: grayscale(.6); cursor: default; }
+  #overlay {
+    direction: rtl;
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+    font-size: 16px;
+    color: #fff;
+    background: rgba(8, 10, 14, .55);
+  }
+  #overlay.hidden { display: none; }
+  .stamp { color: var(--dim); font-size: 13px; margin: 10px 0 0; }
+  footer { color: #5d6674; font-size: 12px; margin-top: 18px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <section id="gate" class="card">
+    <h1>شاشة التليفون</h1>
+    <p class="hint">اكتب كود الاقتران اللي ظاهر في البرنامج على تليفونك: الملح والسر، بالشكل <span dir="ltr">salt.secret</span>. الكود ده هو الوحيد المطلوب.</p>
+    <label for="code">كود الاقتران</label>
+    <input id="code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="salt.secret" aria-describedby="gateMsg">
+    <label class="check"><input id="show" type="checkbox"> إظهار الكود</label>
+    <button id="connect">اتصال</button>
+    <p id="gateMsg" class="msg" role="status" aria-live="polite"></p>
+  </section>
+
+  <section id="console" class="card hidden">
+    <div class="bar">
+      <span id="dot" class="dot"></span>
+      <span id="state">مش متصل</span>
+      <button id="refresh">صورة جديدة</button>
+      <button id="forget" class="ghost">نسيان</button>
+    </div>
+    <div id="stage">
+      <img id="shot" alt="شاشة التليفون" hidden>
+      <div id="overlay" dir="rtl">مفيش صورة لسه — دوس «صورة جديدة».</div>
+    </div>
+    <p id="line" class="msg" role="status" aria-live="polite"></p>
+    <p id="stamp" class="stamp"></p>
+  </section>
+
+  <footer>الصفحة بتتكلم مع الوسيط بس، ومفيش أي حاجة تانية بتتبعت.</footer>
+  <noscript><p class="msg bad">الصفحة محتاجة JavaScript.</p></noscript>
+</main>
+
+<script>
+"use strict";
+
+/* ------------------------------------------------------------------ constants */
+
+var RELAY_HOST = "instinct-relay.hany44hany4444.workers.dev";
+var RELAY_WS = "wss://" + RELAY_HOST;
+var RELAY_HTTPS = "https://" + RELAY_HOST;
+var PBKDF2_ITERATIONS = 100000;
+var HELLO_TIMEOUT_MS = 8000;
+var COMMAND_TIMEOUT_MS = 20000;
+var SHOT_TIMEOUT_MS = 30000;
+
+/* --------------------------------------------------------------- base64url */
+
+function b64uEncode(bytes) {
+  var bin = "";
+  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function b64uDecode(text) {
+  var s = String(text).replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+  while (s.length % 4) s += "=";
+  var bin = atob(s);
+  var out = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Image pieces come back as standard base64; accept either alphabet. */
+function bytesFromBase64(text) {
+  var s = String(text).replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+  while (s.length % 4) s += "=";
+  var bin = atob(s);
+  var out = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function toHex(bytes) {
+  var s = "";
+  for (var i = 0; i < bytes.length; i++) s += (bytes[i] < 16 ? "0" : "") + bytes[i].toString(16);
+  return s;
+}
+
+function concatBytes(a, b) {
+  var out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+/* ------------------------------------------------------------------- crypto */
+
+/** The pairing code is <salt>.<secret>, both base64url without padding. */
+function parseCode(code) {
+  var text = String(code || "").trim();
+  var dot = text.indexOf(".");
+  if (dot < 1 || dot === text.length - 1) throw new Error("format");
+  var salt = b64uDecode(text.slice(0, dot));
+  var secret = b64uDecode(text.slice(dot + 1));
+  if (!salt.length || !secret.length) throw new Error("format");
+  return { salt: salt, secret: secret };
+}
+
+async function derive(code) {
+  var parts = parseCode(code);
+  var subtle = window.crypto.subtle;
+  var secretAscii = new TextEncoder().encode(b64uEncode(parts.secret));
+
+  var baseKey = await subtle.importKey("raw", secretAscii, "PBKDF2", false, ["deriveKey"]);
+  var key = await subtle.deriveKey(
+    { name: "PBKDF2", salt: parts.salt, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+
+  var hmacKey = await subtle.importKey("raw", parts.secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  var roomBytes = new Uint8Array(await subtle.sign("HMAC", hmacKey, new TextEncoder().encode("room"))).slice(0, 16);
+  var tokenBytes = new Uint8Array(await subtle.sign("HMAC", hmacKey, new TextEncoder().encode("auth"))).slice(0, 16);
+
+  return { key: key, room: b64uEncode(roomBytes), token: b64uEncode(tokenBytes) };
+}
+
+async function seal(session, payload) {
+  var nonce = window.crypto.getRandomValues(new Uint8Array(12));
+  var body = new TextEncoder().encode(JSON.stringify(payload));
+  var sealed = new Uint8Array(await window.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: nonce, additionalData: new TextEncoder().encode(session.room), tagLength: 128 },
+    session.key,
+    body
+  ));
+  return b64uEncode(concatBytes(nonce, sealed));
+}
+
+async function openFrame(session, frame) {
+  var raw = b64uDecode(frame);
+  if (raw.length < 13) throw new Error("short frame");
+  var plain = await window.crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: raw.slice(0, 12), additionalData: new TextEncoder().encode(session.room), tagLength: 128 },
+    session.key,
+    raw.slice(12)
+  );
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+/* -------------------------------------------------------------- page state */
+
+var session = null;      // {key, room, token} — the code itself is never kept
+var socket = null;       // WebSocket
+var pending = {};        // request id -> {resolve, reject, timer}
+var phoneReady = false;  // a hello came back from the phone
+var busy = false;        // a command is in flight
+var screenSize = null;   // {width, height} of the real display
+var shotAt = 0;          // when the image on screen was taken
+var shotUrl = null;      // object URL of the image on screen
+var manualClose = false; // we closed the socket on purpose
+var reconnectTimer = null;
+
+function el(id) { return document.getElementById(id); }
+
+function setState(text, tone) {
+  el("state").textContent = text;
+  el("dot").className = "dot" + (tone ? " " + tone : "");
+}
+
+function setLine(text, tone) {
+  var line = el("line");
+  line.textContent = text || "";
+  line.className = "msg" + (tone ? " " + tone : "");
+}
+
+function setGateMsg(text, tone) {
+  var msg = el("gateMsg");
+  msg.textContent = text || "";
+  msg.className = "msg" + (tone ? " " + tone : "");
+}
+
+function markStale(text) {
+  var stage = el("stage");
+  var overlay = el("overlay");
+  if (shotAt) {
+    stage.classList.add("stale");
+    overlay.textContent = text;
+    overlay.classList.remove("hidden");
+  } else {
+    overlay.textContent = text;
+    overlay.classList.remove("hidden");
+  }
+}
+
+function markLive() {
+  el("stage").classList.remove("stale");
+  el("overlay").classList.add("hidden");
+}
+
+function stampText() {
+  if (!shotAt) return "";
+  var d = new Date(shotAt);
+  var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  return "آخر صورة: " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+}
+
+/* ---------------------------------------------------------------- requests */
+
+function nextId() {
+  var bytes = window.crypto.getRandomValues(new Uint8Array(6));
+  return toHex(bytes);
+}
+
+function request(cmd, args, timeoutMs) {
+  return new Promise(function (resolve, reject) {
+    if (!socket || socket.readyState !== 1) { reject({ kind: "offline" }); return; }
+    var id = nextId();
+    var timer = setTimeout(function () {
+      delete pending[id];
+      reject({ kind: "timeout" });
+    }, timeoutMs || COMMAND_TIMEOUT_MS);
+    pending[id] = { resolve: resolve, reject: reject, timer: timer };
+    var envelope = { id: id, ts: Date.now(), cmd: cmd, args: args || {} };
+    seal(session, envelope).then(function (frame) {
+      if (!socket || socket.readyState !== 1) {
+        clearTimeout(timer);
+        delete pending[id];
+        reject({ kind: "offline" });
+        return;
+      }
+      socket.send(frame);
+    }).catch(function () {
+      clearTimeout(timer);
+      delete pending[id];
+      reject({ kind: "crypto" });
+    });
+  });
+}
+
+function settle(id, message) {
+  var entry = pending[id];
+  if (!entry) return false;
+  clearTimeout(entry.timer);
+  delete pending[id];
+  if (message && message.ok) entry.resolve(message.result || {});
+  else entry.reject({ kind: "refused", error: String((message && message.error) || "") });
+  return true;
+}
+
+function failAllPending(kind) {
+  Object.keys(pending).forEach(function (id) {
+    var entry = pending[id];
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    delete pending[id];
+    entry.reject({ kind: kind });
+  });
+}
+
+/* ------------------------------------------------------------ socket layer */
+
+function relayReachable() {
+  // The relay answers any path with 400/426, so an opaque response means the host
+  // is up. A rejected fetch means we cannot reach it at all.
+  return fetch(RELAY_HTTPS + "/", { mode: "no-cors", cache: "no-store" })
+    .then(function () { return true; })
+    .catch(function () { return false; });
+}
+
+async function start(code) {
+  el("connect").disabled = true;
+  setGateMsg("بجهز الكود…");
+
+  try {
+    session = await derive(code);
+  } catch (e) {
+    session = null;
+    setGateMsg("الكود مش مظبوط — لازم يكون بالشكل salt.secret من غير مسافات.", "bad");
+    el("connect").disabled = false;
+    return;
+  }
+
+  el("gate").classList.add("hidden");
+  el("console").classList.remove("hidden");
+  setLine("");
+  setState("بجرب الاتصال بالسيرفر…", "warn");
+  markStale("بجرب الاتصال…");
+
+  openSocket();
+  el("connect").disabled = false;
+}
+
+function openSocket() {
+  manualClose = false;
+  phoneReady = false;
+  clearTimeout(reconnectTimer);
+
+  var url = RELAY_WS + "/agent/" + session.room + "?t=" + session.token;
+  var ws;
+  try {
+    ws = new WebSocket(url);
+  } catch (e) {
+    onHandshakeFailed();
+    return;
+  }
+  socket = ws;
+
+  var opened = false;
+
+  ws.onopen = function () {
+    opened = true;
+    setState("متصل بالسيرفر — بسأل على التليفون…", "warn");
+    probePhone();
+  };
+
+  ws.onmessage = function (event) {
+    openFrame(session, event.data).then(function (message) {
+      if (!message || typeof message !== "object") return;
+      if (message.cmd === "hello") {
+        // The phone announces itself whenever its socket opens. A hello that was
+        // sitting in the relay's queue arrives right after we connect, so it means
+        // "was online in the last hour", not "online now" — ask it to be sure.
+        if (!phoneReady) {
+          setState("الكود صح — بسأل التليفون تاني…", "warn");
+          probePhone();
+        }
+        return;
+      }
+      if (message.id) settle(message.id, message);
+    }).catch(function () {
+      // a frame that will not open is not ours to read; ignore it
+    });
+  };
+
+  ws.onclose = function () {
+    socket = null;
+    failAllPending("offline");
+    phoneReady = false;
+    if (manualClose) return;
+    if (!opened) { onHandshakeFailed(); return; }
+    setState("الاتصال بالسيرفر اتقطع", "bad");
+    markStale("الاتصال اتقطع — الصورة دي قديمة.");
+    setLine("الاتصال اتقطع. دوس «صورة جديدة» عشان ترجع تتصل.", "bad");
+    reconnectTimer = setTimeout(function () {
+      if (!socket && session) {
+        setState("بحاول أرجع أتصل…", "warn");
+        openSocket();
+      }
+    }, 4000);
+  };
+
+  ws.onerror = function () {
+    // onclose carries the decision; nothing to say here
+  };
+}
+
+/** One hello command: the only proof that the phone is on the other end. */
+function probePhone() {
+  if (!socket || socket.readyState !== 1) return;
+  request("hello", {}, HELLO_TIMEOUT_MS).then(function (answer) {
+    if (!answer || !answer.hello) return;
+    phoneReady = true;
+    setState("متصل — التليفون جاهز", "ok");
+    setLine("");
+    if (!shotAt) takeShot();
+  }).catch(function (err) {
+    if (!err || err.kind !== "timeout") return;
+    setState("السيرفر متصل — التليفون مش بيرد", "warn");
+    setLine("مفيش تليفون بيرد على الكود ده. يا إما التليفون مقفول أو البرنامج واقف عليه، يا إما الكود مش بتاع التليفون ده (أو اتغيّر من عليه). اتأكد من الكود اللي على شاشة البرنامج، ودوس «صورة جديدة» لما البرنامج يبقى شغال.", "warn");
+    if (!shotAt) markStale("مفيش رد من التليفون.");
+  });
+}
+
+async function onHandshakeFailed() {
+  socket = null;
+  failAllPending("offline");
+  phoneReady = false;
+  var reachable = await relayReachable();
+  if (reachable) {
+    setState("الاتصال اترفض", "bad");
+    setLine("السيرفر شغال بس رفض الاتصال بالكود ده — غالبًا الكود قديم أو اتغيّر من على التليفون. هات الكود الحالي من شاشة البرنامج وجرب تاني.", "bad");
+  } else {
+    setState("مش قادر أوصل للسيرفر", "bad");
+    setLine("مفيش اتصال بالسيرفر — اتأكد من النت وجرب تاني.", "bad");
+  }
+  markStale("مفيش اتصال — مفيش صورة.");
+}
+
+/* ----------------------------------------------------------------- commands */
+
+async function takeShot() {
+  if (busy) return;
+  if (!socket || socket.readyState !== 1) { setLine("مفيش اتصال — دوس «صورة جديدة».", "bad"); return; }
+  busy = true;
+  el("refresh").disabled = true;
+  setLine("باخد صورة…");
+
+  try {
+    // Ask every time: a rotation changes the mapping, and a wrong tap is worse
+    // than one extra round trip.
+    var current = await request("screen.current", {}, COMMAND_TIMEOUT_MS);
+    if (current && current.width && current.height) {
+      screenSize = { width: current.width, height: current.height };
+    }
+    var head = await request("screen.shot", { maxWidth: 1080, quality: 70 }, SHOT_TIMEOUT_MS);
+    phoneReady = true;
+    var pieces = [bytesFromBase64(head.data || "")];
+    var total = head.total || 1;
+    for (var i = 1; i < total; i++) {
+      setLine("بجمع الصورة… " + Math.round((i / total) * 100) + "%");
+      var part = await request("shot.chunk", { shot: head.shot, index: i }, SHOT_TIMEOUT_MS);
+      pieces.push(bytesFromBase64(part.data || ""));
+    }
+    showShot(pieces);
+    if (head.blank) {
+      setLine("التليفون بعت صورة سودة — يمكن الشاشة مقفولة.", "warn");
+    } else {
+      setLine("");
+    }
+  } catch (err) {
+    if (err && err.kind === "timeout") {
+      setState("التليفون مش بيرد", "warn");
+      setLine("التليفون مش بيرد. اتأكد إن البرنامج شغال ومتصل، وبعدها دوس «صورة جديدة».", "warn");
+      markStale("التليفون مش بيرد — الصورة دي قديمة.");
+    } else if (err && err.kind === "offline") {
+      setLine("الاتصال اتقطع — دوس «صورة جديدة».", "bad");
+      markStale("الاتصال اتقطع — الصورة دي قديمة.");
+    } else if (err && err.kind === "refused") {
+      setState("متصل — التليفون رفض الأمر", "warn");
+      setLine("التليفون رفض الأمر: " + (err.error || "من غير سبب واضح"), "bad");
+    } else {
+      setLine("حصلت مشكلة وأنا باخد الصورة.", "bad");
+    }
+  } finally {
+    busy = false;
+    el("refresh").disabled = false;
+  }
+}
+
+function showShot(pieces) {
+  var blob = new Blob(pieces, { type: "image/jpeg" });
+  var url = URL.createObjectURL(blob);
+  var img = el("shot");
+  img.onload = function () {
+    if (shotUrl) URL.revokeObjectURL(shotUrl);
+    shotUrl = url;
+    shotAt = Date.now();
+    img.hidden = false;
+    markLive();
+    el("stamp").textContent = stampText();
+    setState("متصل — التليفون جاهز", "ok");
+  };
+  img.onerror = function () {
+    URL.revokeObjectURL(url);
+    setLine("الصورة وصلت بايظة.", "bad");
+  };
+  img.src = url;
+}
+
+async function sendTap(event) {
+  if (busy || !shotAt || el("stage").classList.contains("stale")) return;
+  if (!screenSize) { setLine("مش عارف مقاس الشاشة لسه — دوس «صورة جديدة».", "warn"); return; }
+  if (!socket || socket.readyState !== 1) { setLine("مفيش اتصال.", "bad"); return; }
+
+  var img = el("shot");
+  var rect = img.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  var x = Math.round(((event.clientX - rect.left) / rect.width) * screenSize.width);
+  var y = Math.round(((event.clientY - rect.top) / rect.height) * screenSize.height);
+  if (x < 0 || y < 0 || x > screenSize.width || y > screenSize.height) return;
+
+  busy = true;
+  setLine("بدوس على " + x + "، " + y + "…");
+  try {
+    await request("screen.tap", { x: x, y: y, durationMs: 40 }, COMMAND_TIMEOUT_MS);
+    phoneReady = true;
+    setLine("اتداس على " + x + "، " + y + ".", "ok");
+    busy = false;
+    await takeShot();
+  } catch (err) {
+    busy = false;
+    if (err && err.kind === "timeout") {
+      setLine("التليفون مش بيرد — الدوسة مش متأكد إنها وصلت.", "warn");
+    } else if (err && err.kind === "offline") {
+      setLine("الاتصال اتقطع قبل ما الدوسة تتبعت.", "bad");
+      markStale("الاتصال اتقطع — الصورة دي قديمة.");
+    } else if (err && err.kind === "refused") {
+      setLine("التليفون رفض الأمر: " + (err.error || "من غير سبب واضح"), "bad");
+    } else {
+      setLine("حصلت مشكلة وأنا ببعت الدوسة.", "bad");
+    }
+  }
+}
+
+/* -------------------------------------------------------------------- teardown */
+
+function forget() {
+  manualClose = true;
+  clearTimeout(reconnectTimer);
+  if (socket) { try { socket.close(); } catch (e) {} }
+  socket = null;
+  failAllPending("offline");
+  session = null;
+  phoneReady = false;
+  screenSize = null;
+  shotAt = 0;
+  if (shotUrl) { URL.revokeObjectURL(shotUrl); shotUrl = null; }
+  var img = el("shot");
+  img.hidden = true;
+  img.removeAttribute("src");
+  el("stamp").textContent = "";
+  el("line").textContent = "";
+  el("overlay").textContent = "مفيش صورة لسه — دوس «صورة جديدة».";
+  el("overlay").classList.remove("hidden");
+  el("stage").classList.remove("stale");
+  el("code").value = "";
+  setGateMsg("");
+  setState("مش متصل");
+  el("console").classList.add("hidden");
+  el("gate").classList.remove("hidden");
+  el("code").focus();
+}
+
+/* ---------------------------------------------------------------------- boot */
+
+function boot() {
+  el("connect").addEventListener("click", function () {
+    var code = el("code").value;
+    if (!code.trim()) { setGateMsg("اكتب كود الاقتران الأول.", "bad"); return; }
+    start(code);
+  });
+  el("code").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") el("connect").click();
+  });
+  el("show").addEventListener("change", function () {
+    el("code").type = el("show").checked ? "text" : "password";
+  });
+  el("refresh").addEventListener("click", function () {
+    if (!socket) { openSocket(); return; }
+    takeShot();
+  });
+  el("forget").addEventListener("click", forget);
+  el("shot").addEventListener("click", sendTap);
+  window.addEventListener("pagehide", function () {
+    session = null;
+    if (socket) { try { socket.close(); } catch (e) {} }
+  });
+}
+
+if (typeof document !== "undefined") boot();
+</script>
+</body>
+</html>
